@@ -51,7 +51,7 @@ reporting), reimplemented in plain Python.
   consistently formatted logger and a JSON-driven pipeline loader.
 - **CLI** (`cli.py`) — `profile`, `convert`, `dedupe`,
   `value-counts` and `load` (into SQLite, with optional upsert key
-  and reject file) commands over CSV/JSON files.
+  and reject file) commands over CSV, TSV and JSON files.
 
 The core uses only the Python standard library (Python 3.10+), so it
 runs without installing dependencies. Pandas is optional and is only
@@ -164,6 +164,11 @@ With `--schema columns.json`, both preview and regular loads validate input
 against a JSON array of `Column` definitions, for example
 `[{"name": "order_id", "type": "int", "nullable": false}]`.
 Use JSON input for typed values: CSV cells are read as strings.
+
+CSV input uses commas and `.tsv` input uses tabs. Use `--delimiter ';'`
+on any input command to read a CSV or TSV file with a different field
+separator. This option changes input parsing only. Conversion output
+is still CSV or JSON.
 
 `value-counts` prints a JSON object in descending count order (ties keep
 their first-seen order). By default it shows up to 10 values with integer

@@ -1,4 +1,4 @@
-"""File ingestion helpers: CSV, JSON and JSON-lines in and out.
+"""File ingestion helpers for delimited text, JSON and JSON-lines.
 
 Rows are represented throughout the toolkit as ``list[dict]`` so the
 library stays dependency-free and easy to reason about.
@@ -14,13 +14,18 @@ from typing import Any, Iterable, Mapping, Sequence
 Row = dict[str, Any]
 
 
-def read_csv(path: str | Path, *, delimiter: str = ",", encoding: str = "utf-8") -> list[Row]:
-    """Read a CSV file with a header row into a list of dicts.
+def read_csv(path: str | Path, *, delimiter: str | None = None, encoding: str = "utf-8") -> list[Row]:
+    """Read a delimited file with a header row into a list of dicts.
+
+    By default, .tsv uses tabs and other paths use commas. Pass an
+    explicit delimiter to override the default.
 
     Empty strings are preserved as ``""``; type conversion is left to
     :func:`data_pipeline_toolkit.transform.cast_types` so ingestion
     never silently mangles data.
     """
+    if delimiter is None:
+        delimiter = "\t" if Path(path).suffix.lower() == ".tsv" else ","
     with open(path, newline="", encoding=encoding) as fh:
         reader = csv.DictReader(fh, delimiter=delimiter)
         if reader.fieldnames is None:

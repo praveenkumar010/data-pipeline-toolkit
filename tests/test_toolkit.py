@@ -250,6 +250,42 @@ class TestPipelineAndConfig(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
+    def test_convert_tsv_uses_tab_delimiter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "in.TSV"
+            src.write_text('id\tname\n1\t"Smith, Jo"\n', encoding="utf-8")
+            out = Path(tmp) / "out.json"
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(cli_main(["convert", str(src), str(out)]), 0)
+            self.assertEqual(read_json(out), [{"id": "1", "name": "Smith, Jo"}])
+            self.assertEqual(read_csv(src), read_json(out))
+
+    def test_delimiter_overrides_default_for_csv_and_tsv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for suffix in (".csv", ".tsv"):
+                with self.subTest(suffix=suffix):
+                    src = Path(tmp) / f"in{suffix}"
+                    src.write_text("id;status\n1;ready\n2;ready\n", encoding="utf-8")
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        self.assertEqual(cli_main([
+                            "value-counts", str(src), "status", "--delimiter", ";",
+                        ]), 0)
+                    self.assertEqual(json.loads(out.getvalue()), {"ready": 2})
+
+    def test_delimiter_rejects_invalid_values_and_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, delimiter, error in (
+                ("in.csv", "::", "one character"),
+                ("in.json", ";", "CSV and TSV"),
+            ):
+                with self.subTest(name=name), redirect_stderr(io.StringIO()) as stderr:
+                    with self.assertRaises(SystemExit) as exc:
+                        cli_main(["profile", str(root / name), "--delimiter", delimiter])
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn(error, stderr.getvalue())
+
     def test_profile_convert_dedupe(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "in.csv"

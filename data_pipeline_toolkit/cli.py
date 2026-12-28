@@ -21,10 +21,10 @@ from .sqlite_target import load_rows
 from .transform import dedupe
 
 
-def _read(path: str) -> list[dict]:
+def _read(path: str, delimiter: str | None) -> list[dict]:
     suffix = Path(path).suffix.lower()
-    if suffix == ".csv":
-        return read_csv(path)
+    if suffix in (".csv", ".tsv"):
+        return read_csv(path, delimiter=delimiter)
     if suffix == ".json":
         return read_json(path)
     if suffix in (".ndjson", ".jsonl"):
@@ -43,7 +43,7 @@ def _write(rows: list[dict], path: str) -> None:
 
 
 def cmd_profile(args: argparse.Namespace) -> int:
-    rows = _read(args.input)
+    rows = _read(args.input, args.delimiter)
     columns = list(rows[0].keys()) if rows else []
     print(f"rows: {len(rows)}")
     print(f"columns: {len(columns)}")
@@ -55,14 +55,14 @@ def cmd_profile(args: argparse.Namespace) -> int:
 
 
 def cmd_convert(args: argparse.Namespace) -> int:
-    rows = _read(args.input)
+    rows = _read(args.input, args.delimiter)
     _write(rows, args.output)
     print(f"converted {len(rows)} rows -> {args.output}")
     return 0
 
 
 def cmd_dedupe(args: argparse.Namespace) -> int:
-    rows = _read(args.input)
+    rows = _read(args.input, args.delimiter)
     keys = [k.strip() for k in args.keys.split(",")] if args.keys else None
     result = dedupe(rows, keys, keep=args.keep)
     _write(result, args.output)
@@ -92,7 +92,7 @@ def _print_value_counts_table(top: list[tuple[str, int]], total: int,
 
 
 def cmd_value_counts(args: argparse.Namespace) -> int:
-    rows = _read(args.input)
+    rows = _read(args.input, args.delimiter)
     counts = Counter(str(r.get(args.column)) for r in rows)
     top = counts.most_common(args.top)
     if args.format == "table":
@@ -120,7 +120,7 @@ def _read_load_schema(path: str) -> Schema:
 
 
 def cmd_load(args: argparse.Namespace) -> int:
-    rows = _read(args.input)
+    rows = _read(args.input, args.delimiter)
     keys = ([k.strip() for k in args.primary_key.split(",")]
             if args.primary_key else None)
     schema = _read_load_schema(args.schema) if args.schema else None
@@ -141,28 +141,37 @@ def _nonnegative_int(value: str) -> int:
     return number
 
 
+def _delimiter(value: str) -> str:
+    if len(value) != 1 or value in ("\n", "\r", "\0"):
+        raise argparse.ArgumentTypeError("delimiter must be one character other than a newline or NUL")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="data-pipeline-toolkit",
                                      description="ETL utility toolkit")
+    input_options = argparse.ArgumentParser(add_help=False)
+    input_options.add_argument("--delimiter", type=_delimiter,
+                               help="override the delimiter for CSV or TSV input")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("profile", help="show row/column/null/distinct stats")
+    p = sub.add_parser("profile", parents=[input_options], help="show row/column/null/distinct stats")
     p.add_argument("input")
     p.set_defaults(func=cmd_profile)
 
-    p = sub.add_parser("convert", help="convert between CSV and JSON")
+    p = sub.add_parser("convert", parents=[input_options], help="convert CSV, TSV or JSON input to CSV or JSON")
     p.add_argument("input")
     p.add_argument("output")
     p.set_defaults(func=cmd_convert)
 
-    p = sub.add_parser("dedupe", help="remove duplicate rows")
+    p = sub.add_parser("dedupe", parents=[input_options], help="remove duplicate rows")
     p.add_argument("input")
     p.add_argument("output")
     p.add_argument("--keys", help="comma-separated key columns")
     p.add_argument("--keep", choices=("first", "last"), default="first")
     p.set_defaults(func=cmd_dedupe)
 
-    p = sub.add_parser("value-counts", help="count values in a column")
+    p = sub.add_parser("value-counts", parents=[input_options], help="count values in a column")
     p.add_argument("input")
     p.add_argument("column")
     p.add_argument("--top", type=_nonnegative_int, default=10,
@@ -173,7 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="output format (default: json)")
     p.set_defaults(func=cmd_value_counts)
 
-    p = sub.add_parser("load", help="load CSV/JSON rows into a SQLite table")
+    p = sub.add_parser("load", parents=[input_options], help="load CSV, TSV or JSON rows into a SQLite table")
     p.add_argument("input")
     p.add_argument("db", help="SQLite database file")
     p.add_argument("table")
@@ -188,7 +197,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.delimiter is not None and Path(args.input).suffix.lower() not in (".csv", ".tsv"):
+        parser.error("--delimiter is supported only for CSV and TSV input")
     return args.func(args)
 
 
